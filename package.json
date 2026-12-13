@@ -1,0 +1,38 @@
+{
+  "name": "base-chain-gas-mev-alert-webhook",
+  "version": "1.0.0",
+  "description": "Serverless Base L2 gas spike & MEV anomaly alert webhook API on Cloudflare Workers with non-custodial USDC subscriptions.",
+  "type": "module",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "wrangler dev",
+    "dev:node": "tsx src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy"
+  },
+  "keywords": [
+    "base",
+    "l2",
+    "gas",
+    "mev",
+    "webhook",
+    "discord",
+    "telegram",
+    "usdc",
+    "cloudflare-workers",
+    "micro-saas"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250501.0",
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4",
+    "wrangler": "^4.14.0"
+  }
+}

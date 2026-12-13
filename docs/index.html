@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>BasePulse — Base Chain Gas &amp; MEV Alert Webhook</title>
+  <meta name="description" content="Serverless Base L2 gas spike &amp; MEV anomaly alert webhook API on Cloudflare Workers with direct non-custodial USDC subscriptions." />
+  <style>
+    :root {
+      --bg: #070b16;
+      --panel: #10172a;
+      --panel-2: #0c1222;
+      --border: #23304f;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-2: #22d3ee;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #11224d 0%, var(--bg) 45%);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: rgba(7, 11, 22, 0.88);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 1.25rem; }
+    .nav { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.9rem 0; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 0.65rem; font-weight: 700; }
+    .dot { width: 10px; height: 10px; border-radius: 999px; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+    .nav-links { display: flex; gap: 1rem; font-size: 0.9rem; flex-wrap: wrap; }
+    .nav-links a { color: var(--muted); text-decoration: none; }
+    .nav-links a:hover { color: #fff; }
+    .hero { padding: 2.5rem 0 1.5rem; }
+    .pill { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.78rem; padding: 0.25rem 0.7rem; border-radius: 999px; border: 1px solid #2b4170; background: #0f1c3a; color: #93c5fd; }
+    h1 { font-size: clamp(1.8rem, 3.6vw, 2.75rem); margin: 0.85rem 0 0.6rem; line-height: 1.15; letter-spacing: -0.02em; }
+    h2 { font-size: 1.35rem; margin: 0 0 0.75rem; }
+    h3 { font-size: 1.05rem; margin: 0 0 0.5rem; }
+    .muted { color: var(--muted); }
+    .grid { display: grid; gap: 1rem; }
+    .grid-4 { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(275px, 1fr)); }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 1.25rem; }
+    .metric-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .metric-val { font-size: 1.65rem; font-weight: 700; margin: 0.25rem 0; }
+    .metric-sub { font-size: 0.82rem; color: var(--muted); }
+    .badge { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; }
+    .sev-normal { background: rgba(34,197,94,.16); color: #86efac; border: 1px solid rgba(34,197,94,.35); }
+    .sev-elevated { background: rgba(245,158,11,.16); color: #fde68a; border: 1px solid rgba(245,158,11,.35); }
+    .sev-high { background: rgba(249,115,22,.16); color: #fdba74; border: 1px solid rgba(249,115,22,.35); }
+    .sev-critical { background: rgba(239,68,68,.18); color: #fca5a5; border: 1px solid rgba(239,68,68,.4); }
+    section { padding: 1.25rem 0; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+      background: linear-gradient(135deg, var(--accent), #2563eb);
+      color: #fff; border: none; border-radius: 9px; padding: 0.6rem 1rem;
+      font-weight: 600; font-size: 0.9rem; cursor: pointer; text-decoration: none;
+    }
+    .btn:hover { filter: brightness(1.08); }
+    .btn-secondary { background: #17233f; border: 1px solid #2b3f6b; color: #dbeafe; }
+    input, select {
+      width: 100%; background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 9px; padding: 0.6rem 0.75rem;
+      font-size: 0.9rem; margin-top: 0.3rem;
+    }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 0.75rem; }
+    .code-box {
+      background: #060912; border: 1px solid var(--border); border-radius: 10px;
+      padding: 0.85rem; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem; color: #bae6fd; white-space: pre-wrap; word-break: break-all;
+    }
+    .addr-bar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; background: #060912; border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem; }
+    .addr-bar code { font-family: ui-monospace, monospace; color: #7dd3fc; font-size: 0.88rem; word-break: break-all; }
+    .tier-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; margin-bottom: 0.4rem; }
+    .tier-name { font-weight: 700; font-size: 1.05rem; }
+    .tier-price { font-weight: 800; color: var(--accent-2); font-size: 1.15rem; }
+    .feat-list { list-style: none; padding: 0; margin: 0.75rem 0 1rem; font-size: 0.86rem; color: #cbd5e1; }
+    .feat-list li { margin-bottom: 0.35rem; }
+    .status-msg { margin-top: 0.75rem; font-size: 0.86rem; padding: 0.65rem 0.85rem; border-radius: 9px; display: none; }
+    .status-ok { display: block; background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.35); color: #bbf7d0; }
+    .status-err { display: block; background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.35); color: #fecaca; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { text-align: left; padding: 0.55rem 0.5rem; border-bottom: 1px solid #1e293b; }
+    th { color: var(--muted); font-weight: 600; }
+    footer { border-top: 1px solid var(--border); margin-top: 2rem; padding: 1.5rem 0 2.5rem; font-size: 0.84rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <div class="brand"><span class="dot"></span> <span>BasePulse</span> <span class="muted" style="font-weight:400;">Base L2 Gas &amp; MEV Alert Webhook</span></div>
+      <div class="nav-links">
+        <a href="#telemetry">Live Telemetry</a>
+        <a href="#pricing">USDC Access</a>
+        <a href="#webhook-api">API &amp; Worker</a>
+        <a href="#compliance">EU/GDPR Legal</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <span class="pill">⚡ Base Mainnet (Chain 8453) • Cloudflare Workers • Direct Non-Custodial USDC • EU/LT GDPR Compliant</span>
+      <h1>Real-Time Base L2 Gas Spike &amp; MEV Anomaly Alerts for Discord, Telegram &amp; Bots</h1>
+      <p class="muted" style="max-width:760px;">
+        Serverless Base Mainnet monitor detecting L2 base-fee surges, top-of-block Priority Gas Auctions (PGA), and DEX router MEV clusters (Uniswap V3, Aerodrome, 0x, 1inch).
+        Zero infrastructure cost on Cloudflare Workers. Non-custodial USDC activation via on-chain <code>eth_getTransactionReceipt</code> verification.
+      </p>
+      <div style="display:flex; gap:0.75rem; flex-wrap:wrap; margin-top:1rem;">
+        <button class="btn" onclick="refreshSnapshot()">↻ Refresh Live Base Mainnet Block</button>
+        <a class="btn btn-secondary" href="#pricing">Activate with USDC</a>
+        <a class="btn btn-secondary" href="https://github.com/Art4k/base-chain-gas-mev-alert-webhook" target="_blank">GitHub Source &amp; Worker ↗</a>
+      </div>
+    </section>
+
+    <section id="telemetry">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+        <h2 style="margin:0;">Live Base Mainnet Block Telemetry</h2>
+        <span id="block-meta" class="muted" style="font-size:0.86rem;">Querying public Base Mainnet JSON-RPC…</span>
+      </div>
+
+      <div class="grid grid-4">
+        <div class="card">
+          <div class="metric-label">L2 Base Fee</div>
+          <div class="metric-val" id="m-basefee">—</div>
+          <div class="metric-sub" id="m-spike">vs 10-block rolling baseline</div>
+        </div>
+        <div class="card">
+          <div class="metric-label">Priority Tip (Med / Max)</div>
+          <div class="metric-val" id="m-tip">—</div>
+          <div class="metric-sub" id="m-p90">p90 tip —</div>
+        </div>
+        <div class="card">
+          <div class="metric-label">MEV Anomaly Score</div>
+          <div class="metric-val" id="m-mev">—</div>
+          <div class="metric-sub" id="m-sev"><span class="badge sev-normal">SCANNING</span></div>
+        </div>
+        <div class="card">
+          <div class="metric-label">Block Gas Utilization</div>
+          <div class="metric-val" id="m-util">—</div>
+          <div class="metric-sub" id="m-txs">— transactions</div>
+        </div>
+      </div>
+
+      <div class="grid grid-2" style="margin-top:1rem;">
+        <div class="card">
+          <h3>Detected Base L2 Signals</h3>
+          <ul id="signals-list" class="feat-list"><li>Fetching live Base mainnet block…</li></ul>
+        </div>
+        <div class="card">
+          <h3>Top Priority-Fee Outliers (PGA / MEV)</h3>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>Tx</th><th>Tip (Gwei)</th><th>Ratio</th><th>Target</th></tr></thead>
+              <tbody id="outliers-body"><tr><td colspan="4" class="muted">Scanning latest block…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="pricing">
+      <h2>Non-Custodial USDC Subscriptions &amp; Access Token Minting</h2>
+      <p class="muted">Direct wallet-to-wallet ERC-20 USDC settlement on Base (recommended, &lt;$0.001 fee), Polygon, or Ethereum. Zero Stripe account, zero custody of user funds.</p>
+      <div class="grid grid-3" style="margin-bottom:1rem;">
+        <div class="card">
+          <div class="tier-head"><span class="tier-name">Pro 30-Day Pass</span><span class="tier-price">9 USDC</span></div>
+          <p class="muted">Real-time Base L2 gas spike &amp; MEV anomaly webhooks for active traders and small communities.</p>
+          <ul class="feat-list">
+            <li>✓ Up to 5 Discord, Telegram, or Custom HMAC webhooks</li>
+            <li>✓ 2-minute autonomous Cloudflare Cron monitoring</li>
+            <li>✓ Custom Gwei base-fee, tip &amp; MEV thresholds</li>
+            <li>✓ Instant on-chain USDC activation</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="tier-head"><span class="tier-name">Alpha Community 90-Day</span><span class="tier-price">24 USDC</span></div>
+          <p class="muted">Multi-channel alerting for DeFi protocols, alpha groups, and MEV monitoring teams.</p>
+          <ul class="feat-list">
+            <li>✓ Up to 25 Discord, Telegram, or Custom HMAC webhooks</li>
+            <li>✓ Multi-server routing with independent cooldowns</li>
+            <li>✓ Full programmatic REST API access token</li>
+            <li>✓ EU/Lithuanian verifiable JSON payment receipt</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="tier-head"><span class="tier-name">One-Time Access Mint</span><span class="tier-price">79 USDC</span></div>
+          <p class="muted">One-time non-custodial USDC mint for long-term access without recurring renewals.</p>
+          <ul class="feat-list">
+            <li>✓ Up to 50 Discord, Telegram, or Custom HMAC webhooks</li>
+            <li>✓ 10-year cryptographic API access token</li>
+            <li>✓ Priority snapshot &amp; on-demand trigger access</li>
+            <li>✓ Zero renewal friction</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>Step 1 — Send USDC to Receive-Only Payout Address</h3>
+          <p class="muted" style="font-size:0.85rem;">Never enter private keys or seed phrases anywhere. Send USDC directly on-chain to:</p>
+          <div class="addr-bar">
+            <code id="payout-addr">0xd7e0DB9790F1018B53c497CDF82b09B35C74D767</code>
+            <button class="btn btn-secondary" style="padding:0.35rem 0.7rem; font-size:0.8rem;" onclick="copyPayout()">Copy</button>
+            <a class="btn btn-secondary" style="padding:0.35rem 0.7rem; font-size:0.8rem;" href="https://basescan.org/address/0xd7e0DB9790F1018B53c497CDF82b09B35C74D767" target="_blank">BaseScan ↗</a>
+          </div>
+          <p class="muted" style="font-size:0.8rem; margin-top:0.75rem;">
+            Base USDC: <code>0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913</code><br/>
+            Polygon USDC: <code>0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359</code><br/>
+            Ethereum USDC: <code>0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48</code>
+          </p>
+        </div>
+
+        <div class="card">
+          <h3>Step 2 — Verify On-Chain USDC Receipt</h3>
+          <label>
+            Optional Cloudflare Worker API URL (leave blank for direct on-chain RPC verification)
+            <input id="worker-url" placeholder="https://base-chain-gas-mev-alert-webhook.<subdomain>.workers.dev" />
+          </label>
+          <label>
+            Settlement Chain
+            <select id="pay-chain">
+              <option value="base">Base Mainnet (Chain 8453 — Recommended)</option>
+              <option value="polygon">Polygon PoS (Chain 137)</option>
+              <option value="ethereum">Ethereum Mainnet (Chain 1)</option>
+            </select>
+          </label>
+          <label>
+            USDC Transfer Transaction Hash (0x…)
+            <input id="pay-txhash" placeholder="0x..." autocomplete="off" />
+          </label>
+          <button class="btn" onclick="verifyReceipt()">Verify eth_getTransactionReceipt</button>
+          <div id="pay-status" class="status-msg"></div>
+          <div id="receipt-out-wrap" style="display:none; margin-top:0.75rem;">
+            <div class="metric-label">Verification Result / EU Accounting Receipt</div>
+            <div class="code-box" id="receipt-out"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="webhook-api">
+      <h2>Webhook Payload Preview &amp; Serverless API</h2>
+      <div class="grid grid-2">
+        <div class="card">
+          <h3>Live Discord Embed Payload (from Latest Base Block)</h3>
+          <div class="code-box" id="discord-preview">Loading live Base block…</div>
+        </div>
+        <div class="card">
+          <h3>Cloudflare Worker &amp; Node.js REST API</h3>
+          <div class="code-box"># Clone &amp; run locally (Node.js or Cloudflare Workers)
+git clone https://github.com/Art4k/base-chain-gas-mev-alert-webhook.git
+cd base-chain-gas-mev-alert-webhook
+npm install && npm run build && npm start
+
+# Deploy to Cloudflare Workers free tier (100k req/day + Cron)
+CLOUDFLARE_ACCOUNT_ID=&lt;ACCOUNT_ID&gt; npx wrangler deploy
+
+# REST Endpoints
+GET  /api/v1/snapshot                  # Free live Base gas &amp; MEV telemetry
+POST /api/v1/payments/verify           # Verify USDC txHash &amp; mint bp_live_ token
+GET  /api/v1/payments/receipt/:txHash  # EU/Lithuanian JSON accounting receipt
+POST /api/v1/webhooks                  # Register Discord/Telegram/HMAC webhook
+DELETE /api/v1/webhooks/:id            # Immediate GDPR Art. 17 erasure
+GET  /openapi.json                     # Full OpenAPI 3.1 specification</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="compliance">
+      <h2>EU / Lithuanian Compliance, GDPR &amp; Non-Custodial Notice</h2>
+      <div class="card">
+        <ul class="feat-list" style="margin:0;">
+          <li><strong>Jurisdiction:</strong> Lithuania (European Union) — Regulation (EU) 2016/679 (GDPR).</li>
+          <li><strong>Zero Cookies &amp; Zero Tracking:</strong> No analytics scripts, no ad trackers, and no cookies are set.</li>
+          <li><strong>Data Minimization &amp; Right to Erasure (Art. 17):</strong> Registered webhook URLs can be erased immediately via <code>DELETE /api/v1/webhooks/:id</code>.</li>
+          <li><strong>Non-Custodial Software Only (MiCA Scope):</strong> Direct peer-to-peer USDC settlement to receive-only address <code>0xd7e0DB9790F1018B53c497CDF82b09B35C74D767</code>. Never custodies user funds and never asks for private keys or seed phrases.</li>
+          <li><strong>Disclaimer:</strong> Automated on-chain telemetry is informational only and does not constitute financial or investment advice.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.75rem;">
+      <div>BasePulse — Base Chain Gas &amp; MEV Alert Webhook • EU / Lithuania Compliant • €0 Infrastructure</div>
+      <div><a href="https://github.com/Art4k/base-chain-gas-mev-alert-webhook" style="color:#93c5fd;">GitHub Repository</a></div>
+    </div>
+  </footer>
+
+  <script>
+    const PAYOUT_ADDRESS = "0xd7e0DB9790F1018B53c497CDF82b09B35C74D767";
+    const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+    const CHAINS = {
+      base: {
+        name: "Base Mainnet",
+        chainId: 8453,
+        usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        explorer: "https://basescan.org",
+        rpcs: ["https://mainnet.base.org", "https://base-rpc.publicnode.com"]
+      },
+      polygon: {
+        name: "Polygon PoS",
+        chainId: 137,
+        usdc: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+        explorer: "https://polygonscan.com",
+        rpcs: ["https://polygon-bor-rpc.publicnode.com", "https://polygon-rpc.com"]
+      },
+      ethereum: {
+        name: "Ethereum Mainnet",
+        chainId: 1,
+        usdc: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        explorer: "https://etherscan.io",
+        rpcs: ["https://ethereum-rpc.publicnode.com"]
+      }
+    };
+    const DEX_ROUTERS = {
+      "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad": "Uniswap Universal Router",
+      "0x6ff5693b99212da76ad316178a184ab56d299b43": "Uniswap Universal Router v2",
+      "0x2626664c2603336e57b271c5c0b26f421741e481": "Uniswap V3 SwapRouter02",
+      "0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43": "Aerodrome Router",
+      "0xbe6d8f0d05cc4be24d5167a3ef062215be6d18a5": "Aerodrome Slipstream",
+      "0xdef1c0ded9bec7f1a1670819833240f027b25eff": "0x Exchange Proxy",
+      "0x1111111254eeb25477b68fb85ed929f73a960582": "1inch Router v5",
+      "0x111111125421ca6dc452d289314280a0f8842a65": "1inch Router v6"
+    };
+
+    const hexToBigInt = (h) => (!h || h === "0x" ? 0n : BigInt(h));
+    const weiToGwei = (w) => Math.round((Number((w * 10000n) / 1000000000n) / 10000) * 10000) / 10000;
+    const pct = (arr, p) => arr.length ? arr[Math.min(arr.length - 1, Math.floor((p / 100) * (arr.length - 1)))] : 0;
+
+    async function rpcCall(rpcs, method, params) {
+      let lastErr = "RPC failed";
+      for (const url of rpcs) {
+        try {
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+          });
+          if (!res.ok) { lastErr = url + " HTTP " + res.status; continue; }
+          const json = await res.json();
+          if (json.error) { lastErr = json.error.message; continue; }
+          return { result: json.result, endpoint: url };
+        } catch (e) {
+          lastErr = e.message || String(e);
+        }
+      }
+      throw new Error(lastErr);
+    }
+
+    async function copyPayout() {
+      await navigator.clipboard.writeText(PAYOUT_ADDRESS);
+      alert("Copied payout address: " + PAYOUT_ADDRESS);
+    }
+
+    async function refreshSnapshot() {
+      const meta = document.getElementById("block-meta");
+      meta.textContent = "Querying Base Mainnet RPC…";
+      try {
+        const [{ result: block, endpoint }, feeHistWrap] = await Promise.all([
+          rpcCall(CHAINS.base.rpcs, "eth_getBlockByNumber", ["latest", true]),
+          rpcCall(CHAINS.base.rpcs, "eth_feeHistory", ["0xa", "latest", [50, 90]]).catch(() => null)
+        ]);
+        const blockNumber = Number(hexToBigInt(block.number));
+        const baseFeeWei = hexToBigInt(block.baseFeePerGas);
+        const baseFeeGwei = weiToGwei(baseFeeWei);
+        const gasUsed = Number(hexToBigInt(block.gasUsed));
+        const gasLimit = Number(hexToBigInt(block.gasLimit));
+        const utilPct = gasLimit > 0 ? Math.round((gasUsed / gasLimit) * 10000) / 100 : 0;
+
+        let baseline = baseFeeGwei;
+        if (feeHistWrap && feeHistWrap.result && feeHistWrap.result.baseFeePerGas.length > 1) {
+          const hist = feeHistWrap.result.baseFeePerGas.slice(0, -1).map((h) => weiToGwei(hexToBigInt(h))).filter((v) => v > 0).sort((a, b) => a - b);
+          if (hist.length) baseline = pct(hist, 50);
+        }
+        const spikeRatio = baseline > 0 ? Math.round((baseFeeGwei / baseline) * 100) / 100 : 1;
+
+        const userTxs = (block.transactions || []).filter((t) => t.type !== "0x7e").map((tx, i) => {
+          let tipWei = 0n;
+          if (tx.maxPriorityFeePerGas) {
+            tipWei = hexToBigInt(tx.maxPriorityFeePerGas);
+            if (tx.maxFeePerGas) {
+              const cap = hexToBigInt(tx.maxFeePerGas) > baseFeeWei ? hexToBigInt(tx.maxFeePerGas) - baseFeeWei : 0n;
+              if (cap < tipWei) tipWei = cap;
+            }
+          } else if (tx.gasPrice) {
+            const gp = hexToBigInt(tx.gasPrice);
+            tipWei = gp > baseFeeWei ? gp - baseFeeWei : 0n;
+          }
+          const toLow = tx.to ? tx.to.toLowerCase() : null;
+          return { hash: tx.hash, index: tx.transactionIndex ? Number(hexToBigInt(tx.transactionIndex)) : i, to: tx.to, label: toLow ? DEX_ROUTERS[toLow] || null : null, tip: weiToGwei(tipWei) };
+        });
+
+        const sortedTips = userTxs.map((t) => t.tip).sort((a, b) => a - b);
+        const medTip = pct(sortedTips, 50);
+        const p90Tip = pct(sortedTips, 90);
+        const maxTip = sortedTips.length ? sortedTips[sortedTips.length - 1] : 0;
+        const floor = Math.max(medTip, 0.001);
+        const topMax = userTxs.slice(0, 5).reduce((m, t) => Math.max(m, t.tip), 0);
+        const topRatio = Math.round((topMax / floor) * 100) / 100;
+        const outliers = userTxs.filter((t) => t.tip >= Math.max(floor * 5, 0.05)).sort((a, b) => b.tip - a.tip).slice(0, 6);
+
+        let score = 0;
+        const signals = [];
+        if (topRatio >= 25 && topMax >= 0.1) { score += 35; signals.push("Extreme top-of-block PGA bid (" + topMax + " Gwei, " + topRatio + "x median)"); }
+        else if (topRatio >= 10 && topMax >= 0.05) { score += 22; signals.push("Elevated top-of-block PGA tip (" + topMax + " Gwei)"); }
+        if (outliers.length >= 2) { score += 15; signals.push(outliers.length + " priority-fee outlier transactions detected"); }
+        if (utilPct >= 90) { score += 15; signals.push("Block gas congestion critical (" + utilPct + "% full)"); }
+        else if (utilPct >= 75) { score += 8; signals.push("Elevated block gas utilization (" + utilPct + "% full)"); }
+        if (spikeRatio >= 2.5 && baseFeeGwei >= 0.05) { score += 15; signals.push("Base fee surged " + spikeRatio + "x above rolling baseline"); }
+        if (!signals.length) signals.push("Normal Base L2 block-space and priority fee distribution");
+        score = Math.min(100, score);
+        const sev = score >= 80 || spikeRatio >= 4 ? "critical" : score >= 60 || spikeRatio >= 2.5 ? "high" : score >= 35 || spikeRatio >= 1.6 ? "elevated" : "normal";
+
+        meta.textContent = "Block #" + blockNumber + " • " + (block.transactions || []).length + " txs • " + endpoint;
+        document.getElementById("m-basefee").textContent = baseFeeGwei + " Gwei";
+        document.getElementById("m-spike").textContent = spikeRatio + "x vs baseline (" + baseline + " Gwei)";
+        document.getElementById("m-tip").textContent = medTip + " / " + maxTip;
+        document.getElementById("m-p90").textContent = "p90 priority tip: " + p90Tip + " Gwei";
+        document.getElementById("m-mev").textContent = score + " / 100";
+        document.getElementById("m-sev").innerHTML = '<span class="badge sev-' + sev + '">' + sev + '</span>';
+        document.getElementById("m-util").textContent = utilPct + "%";
+        document.getElementById("m-txs").textContent = (block.transactions || []).length + " txs in block";
+        document.getElementById("signals-list").innerHTML = signals.map((s) => "<li>▸ " + s + "</li>").join("");
+
+        const tbody = document.getElementById("outliers-body");
+        if (outliers.length) {
+          tbody.innerHTML = outliers.map((o) =>
+            '<tr><td><a style="color:#60a5fa;" target="_blank" href="https://basescan.org/tx/' + o.hash + '">' + o.hash.slice(0, 12) + '…</a></td>' +
+            '<td>' + o.tip + '</td><td>' + Math.round((o.tip / floor) * 10) / 10 + 'x</td><td>' + (o.label || (o.to ? o.to.slice(0, 10) + '…' : 'Create')) + '</td></tr>'
+          ).join("");
+        } else {
+          tbody.innerHTML = '<tr><td colspan="4" class="muted">No high-tip PGA outliers in latest block.</td></tr>';
+        }
+
+        document.getElementById("discord-preview").textContent = JSON.stringify({
+          username: "BasePulse Gas & MEV Monitor",
+          embeds: [{
+            title: "Base Mainnet Alert — Block #" + blockNumber,
+            url: "https://basescan.org/block/" + blockNumber,
+            fields: [
+              { name: "Base Fee (L2)", value: baseFeeGwei + " Gwei (" + spikeRatio + "x baseline)", inline: true },
+              { name: "Priority Tip (Med / Max)", value: medTip + " / " + maxTip + " Gwei", inline: true },
+              { name: "MEV Anomaly Score", value: score + "/100 (" + sev.toUpperCase() + ")", inline: true }
+            ]
+          }]
+        }, null, 2);
+      } catch (err) {
+        meta.textContent = "RPC error: " + (err.message || err);
+      }
+    }
+
+    function showStatus(ok, msg) {
+      const el = document.getElementById("pay-status");
+      el.className = "status-msg " + (ok ? "status-ok" : "status-err");
+      el.textContent = msg;
+    }
+
+    async function verifyReceipt() {
+      const txHash = document.getElementById("pay-txhash").value.trim().toLowerCase();
+      const chain = document.getElementById("pay-chain").value;
+      const workerUrl = document.getElementById("worker-url").value.trim().replace(/\/+$/, "");
+      if (!/^0x[0-9a-f]{64}$/.test(txHash)) return showStatus(false, "Transaction hash must be a 66-character 0x hex string.");
+
+      if (workerUrl) {
+        showStatus(true, "Calling Worker API " + workerUrl + "/api/v1/payments/verify …");
+        try {
+          const res = await fetch(workerUrl + "/api/v1/payments/verify", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ txHash, chain })
+          });
+          const data = await res.json();
+          if (!res.ok) return showStatus(false, data.error || "Verification failed");
+          showStatus(true, "Verified " + data.payment.amountUsdc + " USDC — API Token Minted!");
+          document.getElementById("receipt-out").textContent = JSON.stringify(data, null, 2);
+          document.getElementById("receipt-out-wrap").style.display = "block";
+          return;
+        } catch (err) {
+          return showStatus(false, "Worker API error: " + (err.message || err));
+        }
+      }
+
+      const cfg = CHAINS[chain];
+      showStatus(true, "Checking eth_getTransactionReceipt on " + cfg.name + "…");
+      try {
+        const { result: receipt } = await rpcCall(cfg.rpcs, "eth_getTransactionReceipt", [txHash]);
+        if (!receipt) return showStatus(false, "Transaction not found or pending on " + cfg.name + ".");
+        if (receipt.status !== "0x1") return showStatus(false, "Transaction reverted on-chain.");
+
+        const targetTopic = "0x" + PAYOUT_ADDRESS.toLowerCase().slice(2).padStart(64, "0");
+        let total = 0n;
+        let payer = null;
+        for (const log of (receipt.logs || [])) {
+          if (log.address.toLowerCase() !== cfg.usdc.toLowerCase()) continue;
+          if (!log.topics || log.topics.length < 3) continue;
+          if (log.topics[0].toLowerCase() !== TRANSFER_TOPIC) continue;
+          if (log.topics[2].toLowerCase() !== targetTopic) continue;
+          total += hexToBigInt(log.data);
+          if (!payer) payer = "0x" + log.topics[1].slice(-40);
+        }
+        if (total <= 0n) return showStatus(false, "No USDC Transfer to " + PAYOUT_ADDRESS + " found in this transaction.");
+        const usdc = Number(total) / 1e6;
+        const tier = usdc >= 79 ? "lifetime" : usdc >= 24 ? "team_90d" : usdc >= 9 ? "pro_30d" : null;
+        if (!tier) return showStatus(false, "Found " + usdc.toFixed(2) + " USDC transfer, below 9.00 USDC Pro Pass minimum.");
+
+        const receiptDoc = {
+          receiptId: "BP-" + chain.toUpperCase() + "-" + txHash.slice(2, 10).toUpperCase(),
+          verifiedOnChain: true,
+          network: cfg.name,
+          txHash,
+          explorerUrl: cfg.explorer + "/tx/" + txHash,
+          payerAddress: payer,
+          recipientAddress: PAYOUT_ADDRESS,
+          amountUsdc: Math.round(usdc * 100) / 100,
+          tier,
+          jurisdiction: "Lithuania (European Union)"
+        };
+        showStatus(true, "Verified " + receiptDoc.amountUsdc + " USDC (" + tier + ") on " + cfg.name + "!");
+        document.getElementById("receipt-out").textContent = JSON.stringify(receiptDoc, null, 2);
+        document.getElementById("receipt-out-wrap").style.display = "block";
+      } catch (err) {
+        showStatus(false, "RPC error: " + (err.message || err));
+      }
+    }
+
+    refreshSnapshot();
+  </script>
+</body>
+</html>

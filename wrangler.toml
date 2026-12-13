@@ -1,0 +1,22 @@
+name = "base-chain-gas-mev-alert-webhook"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+workers_dev = true
+
+[vars]
+SERVICE_NAME = "BasePulse — Base Chain Gas & MEV Alert Webhook"
+OWNER_PAYOUT_ADDRESS = "0xd7e0DB9790F1018B53c497CDF82b09B35C74D767"
+OPERATOR_JURISDICTION = "Lithuania (European Union)"
+BASE_RPC_URLS = "https://mainnet.base.org,https://base-rpc.publicnode.com,https://base.llamarpc.com"
+POLYGON_RPC_URLS = "https://polygon-bor-rpc.publicnode.com,https://polygon-rpc.com"
+ETHEREUM_RPC_URLS = "https://ethereum-rpc.publicnode.com,https://eth.llamarpc.com"
+
+# Free-tier Cron Trigger: monitors Base mainnet every 2 minutes
+[triggers]
+crons = ["*/2 * * * *"]
+
+# Optional KV namespace for durable multi-isolate webhook & payment persistence (100k reads/day free tier)
+# Create with: npx wrangler kv namespace create ALERTS_KV
+# [[kv_namespaces]]
+# binding = "ALERTS_KV"
+# id = "<KV_NAMESPACE_ID>"
